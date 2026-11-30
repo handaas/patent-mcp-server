@@ -2,9 +2,11 @@
 import json
 import os
 from hashlib import md5
+from typing import Annotated, Any
 import requests
 from mcp.server.fastmcp import FastMCP
 from dotenv import load_dotenv
+from pydantic import Field
 import sys
 
 load_dotenv()
@@ -67,17 +69,39 @@ def call_api(product_id: str, params: dict) -> dict:
             return f"接口调用失败，状态码：{response.status_code}"
     except Exception as e:
         return "查询失败"
-    
+
+
+def _pagination_error(
+    page_index: Any,
+    page_size: Any,
+    maximum: int = 50,
+    allow_none_index: bool = False,
+) -> dict | None:
+    if page_index is None:
+        if not allow_none_index:
+            return {"error": "pageIndex 必须为大于等于 1 的整数", "parameter": "pageIndex"}
+    elif isinstance(page_index, bool) or not isinstance(page_index, int) or page_index < 1:
+        return {"error": "pageIndex 必须为大于等于 1 的整数", "parameter": "pageIndex"}
+    if isinstance(page_size, bool) or not isinstance(page_size, int) or not 1 <= page_size <= maximum:
+        return {"error": f"pageSize 必须为 1 到 {maximum} 之间的整数", "parameter": "pageSize"}
+    return None
+
+
 @mcp.tool()
-def patent_bigdata_patent_search(matchKeyword: str, pageSize: int = 10, patentType: str = None, keywordType: str = None,
-                  pageIndex: int = None) -> dict:
+def patent_bigdata_patent_search(
+    matchKeyword: str,
+    pageSize: Annotated[int, Field(ge=1, le=50)] = 10,
+    patentType: str = None,
+    keywordType: str = None,
+    pageIndex: Annotated[int | None, Field(ge=1)] = None,
+) -> dict:
     """
     该接口的功能是提供专利信息的搜索服务，通过输入专利名称、申请号、申请人或代理机构等信息进行精准或模糊搜索，并按指定的专利类型进行筛选，返回符合条件的专利详细信息列表。这个接口的使用场景包括：专利代理机构通过该接口获取竞争对手的专利布局情况，研发人员查找特定领域的已有专利以规避侵权，或者企业在技术创新过程中进行专利情报分析，以便判断市场竞争态势和寻找合作机会。
 
 
     请求参数:
     - matchKeyword: 匹配关键词 类型：string - 专利名称/专利申请号/公布公告号/申请人/代理机构
-    - pageSize: 分页大小 类型：int - 一页最多获取50条数据, 不能超过50, 超过50的统一用50代替
+    - pageSize: 分页大小 类型：int - 一页最多获取50条数据，范围 1-50
     - patentType: 专利类型 类型：select - 专利类型枚举（发明申请，实用新型，发明授权，外观设计）
     - keywordType: 搜索方式 类型：select - 搜索方式枚举（专利名称，申请号/公开号，申请人，代理机构)，默认全部匹配
     - pageIndex: 页码 类型：int - 默认从1开始
@@ -99,6 +123,9 @@ def patent_bigdata_patent_search(matchKeyword: str, pageSize: int = 10, patentTy
         - patentType: 专利类型 类型：string
     - total: 总数 类型：int
     """
+    if error := _pagination_error(pageIndex, pageSize, 50, allow_none_index=True):
+        return error
+
     # 构建请求参数
     params = {
         'matchKeyword': matchKeyword,
@@ -161,20 +188,19 @@ def patent_bigdata_patent_stats(matchKeyword: str, keywordType: str = None) -> d
 
 
 @mcp.tool()
-def patent_bigdata_fuzzy_search(matchKeyword: str, pageIndex: int = 1, pageSize: int = 50) -> dict:
+def patent_bigdata_fuzzy_search(
+    matchKeyword: str,
+    pageIndex: Annotated[int, Field(ge=1)] = 1,
+    pageSize: Annotated[int, Field(ge=1, le=50)] = 50,
+) -> dict:
     """
     该接口的功能是根据提供的企业名称、人名、品牌、产品、岗位等关键词模糊查询相关企业列表。返回匹配的企业列表及其详细信息，用于查找和识别特定的企业信息。
 
 
     请求参数:
     - matchKeyword: 匹配关键词 类型：string - 查询各类信息包含匹配关键词的企业
-    - pageIndex: 分页开始位置 类型：int
-    - pageSize: 分页结束位置 类型：int - 一页最多获取50条数据
-
-    请求参数:
-    - matchKeyword: 匹配关键词 类型：string - 查询各类信息包含匹配关键词的企业
     - pageIndex: 分页开始位置 类型：int - 默认从1开始
-    - pageSize: 分页结束位置 类型：int - 一页最多获取50条数据, 不能超过50, 超过50的统一用50代替
+    - pageSize: 分页结束位置 类型：int - 一页最多获取50条数据，范围 1-50
 
     返回参数:
     - total: 总数 类型：int
@@ -210,6 +236,9 @@ def patent_bigdata_fuzzy_search(matchKeyword: str, pageIndex: int = 1, pageSize:
             - catchReason.prmtKeys: 推广关键词 类型：list of string
             - catchReason.socialCreditCode: 统一社会信用代码 类型：list of string
     """
+    if error := _pagination_error(pageIndex, pageSize, 50):
+        return error
+
     # 构建请求参数
     params = {
         'matchKeyword': matchKeyword,
