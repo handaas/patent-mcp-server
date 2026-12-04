@@ -8,6 +8,10 @@
 - 🔍 企业关键词模糊搜索
 - 📄 专利信息搜索
 - 📊 企业专利统计分析
+- 🏦 质押专利信息查询
+- 💳 专利年费及剩余期限查询
+- 🔄 专利权转让记录查询
+- ⚠️ 专利驳回复审信息查询
 
 ## 环境要求
 
@@ -177,6 +181,60 @@ python server/mcp_server.py streamable-http
   - `year`: 年份
 - `patentTypeStat`: 专利类型分布
 
+### 4. patent_bigdata_pledge_info
+**功能**: 质押专利信息查询
+
+查询企业的专利质押记录，包含专利名称、申请号、质权人、法律状态与代理机构等信息。
+
+**参数**:
+- `matchKeyword` (必需): 匹配关键词 - 企业名称/注册号/统一社会信用代码/企业id
+- `keywordType` (可选): 主体类型 - name：企业名称，nameId：企业id，regNumber：注册号，socialCreditCode：统一社会信用代码
+
+**返回值**:
+- 企业质押专利明细列表
+
+### 5. patent_bigdata_fee_info
+**功能**: 专利年费及剩余期限查询
+
+分页查询企业专利代缴年费及剩余期限信息，包含应缴日期、距离缴费剩余天数及当前法律状态。
+
+**参数**:
+- `matchKeyword` (必需): 匹配关键词 - 企业名称/注册号/统一社会信用代码/企业id
+- `pageIndex` (可选): 页码 - 从1开始，默认1
+- `pageSize` (可选): 分页大小 - 一页最多获取50条数据，默认10
+- `keywordType` (可选): 主体类型 - name：企业名称，nameId：企业id，regNumber：注册号，socialCreditCode：统一社会信用代码
+
+**返回值**:
+- `total`: 总数
+- `resultList`: 专利年费及剩余期限明细列表
+
+### 6. patent_bigdata_transfer_info
+**功能**: 专利权转让记录查询
+
+分页查询企业专利权转让变更记录，包含转让日期、受让方列表及当前法律状态。
+
+**参数**:
+- `matchKeyword` (必需): 匹配关键词 - 企业名称/注册号/统一社会信用代码/企业id
+- `pageIndex` (可选): 页码 - 从1开始，默认1
+- `pageSize` (可选): 分页大小 - 一页最多获取50条数据，默认10
+- `keywordType` (可选): 主体类型 - name：企业名称，nameId：企业id，regNumber：注册号，socialCreditCode：统一社会信用代码
+
+**返回值**:
+- `total`: 总数
+- `resultList`: 专利权转让记录列表
+
+### 7. patent_bigdata_rejection_info
+**功能**: 专利驳回复审信息查询
+
+查询企业被驳回或处于复审中的专利及当前法律状态信息。
+
+**参数**:
+- `matchKeyword` (必需): 匹配关键词 - 企业名称/注册号/统一社会信用代码/企业id
+- `keywordType` (可选): 主体类型 - name：企业名称，nameId：企业id，regNumber：注册号，socialCreditCode：统一社会信用代码
+
+**返回值**:
+- 企业专利驳回及复审记录列表
+
 ## 使用场景
 
 1. **专利代理机构**: 获取竞争对手的专利布局情况
@@ -209,4 +267,16 @@ python server/mcp_server.py streamable-http
 ### patent_bigdata_patent_stats (企业专利统计分析)
 1. 分析华为近几年的专利申请趋势
 2. 查询腾讯科技的专利类型分布统计
-3. 阿里巴巴集团的专利授权趋势如何？ 
+3. 阿里巴巴集团的专利授权趋势如何？
+
+### patent_bigdata_pledge_info (质押专利信息查询)
+1. 查询某企业是否存在专利质押记录
+
+### patent_bigdata_fee_info (专利年费及剩余期限查询)
+1. 查询某企业近期需要缴纳年费的专利明细
+
+### patent_bigdata_transfer_info (专利权转让记录查询)
+1. 查询某企业的专利权转让变更记录
+
+### patent_bigdata_rejection_info (专利驳回复审信息查询)
+1. 查询某企业被驳回或处于复审中的专利情况
