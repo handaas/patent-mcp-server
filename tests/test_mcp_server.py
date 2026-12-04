@@ -21,7 +21,20 @@ class PaginationTests(TestCase):
     TOOLS: tuple[tuple[str, dict[str, Any], str, int], ...] = (
         ("patent_bigdata_patent_search", {"matchKeyword": "测试专利"}, "66b338e274bf098447db7f37", 50),
         ("patent_bigdata_fuzzy_search", {"matchKeyword": "测试企业"}, "675cea1f0e009a9ea37edaa1", 50),
+        ("patent_bigdata_fee_info", {"matchKeyword": "测试企业"}, "66d5b7df537c3f61d646c21c", 50),
+        ("patent_bigdata_transfer_info", {"matchKeyword": "测试企业"}, "66d5b7df537c3f61d646c25b", 50),
     )
+
+    def test_pledge_and_rejection_registered(self) -> None:
+        tools = {tool.name for tool in asyncio.run(server.mcp.list_tools())}
+        self.assertIn("patent_bigdata_pledge_info", tools)
+        self.assertIn("patent_bigdata_rejection_info", tools)
+        with patch.object(server, "call_api", return_value={"pledgePatentList": []}) as call:
+            server.patent_bigdata_pledge_info("测试企业")
+        self.assertEqual(call.call_args.args[0], "66d5b7e0537c3f61d646c37d")
+        with patch.object(server, "call_api", return_value={"rejectionPatentList": []}) as call:
+            server.patent_bigdata_rejection_info("测试企业")
+        self.assertEqual(call.call_args.args[0], "66d5b7df537c3f61d646c26f")
 
     def test_pagination_bounds_and_validation(self) -> None:
         tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
