@@ -8,6 +8,9 @@ from mcp.server.fastmcp import FastMCP
 from dotenv import load_dotenv
 from pydantic import Field
 import sys
+import threading
+import time
+from requests.adapters import HTTPAdapter
 
 load_dotenv()
 
@@ -16,6 +19,98 @@ mcp = FastMCP("专利数据统计", instructions="专利数据统计", dependenc
 INTEGRATOR_ID = os.environ.get("INTEGRATOR_ID")
 SECRET_ID = os.environ.get("SECRET_ID")
 SECRET_KEY = os.environ.get("SECRET_KEY")
+
+DEFAULT_PRODUCT_QPS = 5.0
+
+
+def _resolve_product_qps(default: float = DEFAULT_PRODUCT_QPS) -> float:
+    raw = os.environ.get("HANDAAS_PRODUCT_QPS")
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        val = float(str(raw).strip())
+    except ValueError:
+        return default
+    if val != val or val == float("inf") or val == float("-inf"):
+        return default
+    return val
+
+
+_RATE_LIMIT_SLEEP = time.sleep
+
+
+class _ProductRateLimiter:
+    """相同 product_id 的单机频率限制器（默认 5 QPS，不同商品互不阻塞）。"""
+
+    def __init__(self, qps=None, sleep_fn=None):
+        self._fixed_qps = qps
+        self._sleep = sleep_fn or _RATE_LIMIT_SLEEP
+        self._lock = threading.Lock()
+        self._next_allowed = {}
+
+    def _qps(self) -> float:
+        return _resolve_product_qps() if self._fixed_qps is None else self._fixed_qps
+
+    def acquire(self, product_id: str) -> float:
+        qps = self._qps()
+        if qps <= 0 or not product_id:
+            return 0.0
+        interval = 1.0 / qps
+        with self._lock:
+            now = time.monotonic()
+            if len(self._next_allowed) > 1024:
+                self._next_allowed = {k: v for k, v in self._next_allowed.items() if v > now}
+            scheduled = self._next_allowed.get(product_id, now)
+            if scheduled < now:
+                scheduled = now
+            self._next_allowed[product_id] = scheduled + interval
+            wait = scheduled - now
+        if wait > 0:
+            self._sleep(wait)
+        return wait
+
+    def reset(self, product_id=None) -> None:
+        with self._lock:
+            if product_id is None:
+                self._next_allowed.clear()
+            else:
+                self._next_allowed.pop(product_id, None)
+
+
+_PRODUCT_RATE_LIMITER = _ProductRateLimiter()
+
+
+_HTTP_SESSION_LOCK = threading.Lock()
+_HTTP_SESSION = None
+
+
+def _get_http_session():
+    global _HTTP_SESSION
+    if _HTTP_SESSION is None:
+        with _HTTP_SESSION_LOCK:
+            if _HTTP_SESSION is None:
+                sess = requests.Session()
+                adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+                sess.mount("https://", adapter)
+                sess.mount("http://", adapter)
+                _HTTP_SESSION = sess
+    return _HTTP_SESSION
+
+
+def _is_unpatched_requests_post() -> bool:
+    fn = getattr(requests, "post", None)
+    return (
+        callable(fn)
+        and getattr(fn, "__module__", "") == "requests.api"
+        and getattr(fn, "__name__", "") == "post"
+    )
+
+
+def _post_gateway(url, **kwargs):
+    if not _is_unpatched_requests_post():
+        return requests.post(url, **kwargs)
+    return _get_http_session().post(url, **kwargs)
+
 
 def call_api(product_id: str, params: dict) -> dict:
     """
@@ -61,7 +156,8 @@ def call_api(product_id: str, params: dict) -> dict:
     # 调用API
     url = f'https://console.handaas.com/api/v1/integrator/call_api/{INTEGRATOR_ID}'
     try:
-        response = requests.post(url, data=call_params, timeout=30)
+        _PRODUCT_RATE_LIMITER.acquire(product_id)
+        response = _post_gateway(url, data=call_params, timeout=30)
         if response.status_code == 200:
             try:
                 response_json = response.json()
@@ -323,6 +419,82 @@ def patent_bigdata_rejection_info(matchKeyword: str, keywordType: str = None) ->
     params = {k: v for k, v in params.items() if v is not None}
     return call_api('66d5b7df537c3f61d646c26f', params)
 
+
+
+
+# =============================================================================
+# 领域深度分析内化增强工具（原实验期跨源验证高价值工具合并入本服务，实现单 MCP 闭环）
+# =============================================================================
+
+@mcp.tool()
+def patent_bigdata_enterprise_base_info(keyword: str) -> dict:
+    """
+    该接口通过输入企业全称查询企业工商信息、企业简介和企业标签，可根据真实返回识别公司是做什么的及其主营方向。如果没有全称则需要先调用关键词模糊查询企业接口进行补全后，再调用该接口。
+
+    参数:
+      - keyword: 企业全称 类型：string
+    返回值:
+      - base_info: 企业工商信息 类型：list of dict:
+      - desc: 企业简介 类型：string
+      - tag: 企业标签 类型：list of dict:
+    """
+    try:
+        # 调用模糊搜索接口
+        enterprise_base_info = call_api("66dbccbec7a7e3460f5e613f", {"matchKeyword": keyword})
+        enterprise_desc = call_api("6682b0b370f56cb7d77701e0", {"matchKeyword": keyword})
+        enterprise_tag = call_api("669e531ce1fd7bff82321d8d", {"matchKeyword": keyword})
+
+        return {
+            "base_info": enterprise_base_info,
+            "desc": enterprise_desc,
+            "tag": enterprise_tag
+        }
+    except Exception as e:
+        return "查询失败"
+
+
+@mcp.tool()
+def patent_bigdata_enterprise_main_person_info(keyword: str) -> dict:
+    """
+    该接口通过输入企业全称查询企业的主要人员信息，主要人员信息来源于工商公示。如果没有全称则需要先调用关键词模糊查询企业接口进行补全后，再调用该接口。
+
+    参数:
+      - keyword: 企业全称 类型：string
+
+    返回值:
+      - resultList: 对外投资结果列表 类型：list of dict:
+        - name: 成员名称 类型：string
+        - position: 职位 类型：list of dict:
+        - ratio: 持股比例 类型：float
+        - relatedEnterpriseCurrentNum: 现任职企业数 类型：int
+        - relatedEnterpriseHistoryNum: 曾任职企业数 类型：int
+      - total: 总数 类型：int
+    """
+    try:
+        # 调用模糊搜索接口
+        main_person_info = call_api("669fa60021b2cee211ad3ef2", {"matchKeyword": keyword})
+        return main_person_info
+    except Exception as e:
+        return "查询失败"
+
+
+@mcp.tool()
+def patent_bigdata_four_level_graph(matchKeyword: str, keywordType: str = "name") -> dict:
+    """
+    一次性查询企业四级股权与对外投资穿透图谱。
+
+    参数:
+      - matchKeyword: 企业名称、企业ID、注册号或统一社会信用代码 类型：string
+      - keywordType: 主体类型枚举（name/nameId/regNumber/socialCreditCode），默认 name
+    返回值:
+      - calHolderList: 工商公示股东多级穿透树
+      - calStockHolderList: 最新公示股东多级穿透树
+      - calInvestList: 对外投资多级穿透树
+      - isHolderOverLength: 股东列表是否超长截断
+      - isInvestOverLength: 对外投资是否超长截断
+    """
+    params = {"matchKeyword": matchKeyword, "keywordType": keywordType or "name"}
+    return call_api("66b0a51fce5e524754b85009", params)
 
 if __name__ == "__main__":
     print("正在启动MCP服务...")
