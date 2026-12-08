@@ -12,6 +12,9 @@
 - 💳 专利年费及剩余期限查询
 - 🔄 专利权转让记录查询
 - ⚠️ 专利驳回复审信息查询
+- 🏢 企业工商照面、简介与标签查询
+- 👥 企业主要人员（董监高）信息查询
+- 🕸️ 企业四级股权与对外投资穿透图谱
 
 ## 环境要求
 
@@ -113,6 +116,21 @@ python server/mcp_server.py streamable-http
 
 
 ## 可用工具
+
+本服务共提供 **10 个工具**：
+
+| 序号 | 工具英文名 | 工具中文名 | 核心说明 |
+| ---: | --- | --- | --- |
+| 1 | `patent_bigdata_fuzzy_search` | 关键词查询企业 | 按企业名称、人名、品牌、产品、岗位等关键词模糊查询相关企业列表 |
+| 2 | `patent_bigdata_patent_search` | 专利搜索 | 提供专利信息的搜索服务，通过输入专利名称、申请号、申请人或代理机构等信息进行精准或模糊搜索，并… |
+| 3 | `patent_bigdata_patent_stats` | 专利统计 | 按专利类型、法律状态与年度分布统计企业技术研发与知产护城河 |
+| 4 | `patent_bigdata_pledge_info` | 企业质押专利信息 | 查询企业质押专利信息（专利名称、申请号、质权人、法律状态、代理机构等） |
+| 5 | `patent_bigdata_fee_info` | 专利代缴信息 | 分页查询企业专利代缴年费及剩余期限信息（应缴日期、距离缴费剩余天数、当前法律状态等） |
+| 6 | `patent_bigdata_transfer_info` | 专利转让信息 | 分页查询企业专利权转让变更记录（转让日期、受让方列表、当前法律状态等） |
+| 7 | `patent_bigdata_rejection_info` | 专利驳回复审信息 | 查询企业专利驳回复审信息（被驳回或处于复审中的专利及当前法律状态） |
+| 8 | `patent_bigdata_enterprise_base_info` | 工商照面 | 获取企业工商登记信息、企业简介与业务标签，识别主营业务方向 |
+| 9 | `patent_bigdata_enterprise_main_person_info` | 主要人员 | 查询工商公示的法定代表人、董事、监事与高级管理人员任职清单 |
+| 10 | `patent_bigdata_four_level_graph` | 企业四级图谱 | 一次性获取向上四级股东与向下四级对外投资结构，辅助关联关系排查 |
 
 ### 1. patent_bigdata_fuzzy_search
 **功能**: 企业关键词模糊查询
@@ -234,6 +252,45 @@ python server/mcp_server.py streamable-http
 
 **返回值**:
 - 企业专利驳回及复审记录列表
+
+### 8. patent_bigdata_enterprise_base_info
+**功能**: 工商照面
+
+输入企业全称查询工商登记照面信息、企业简介和业务标签，用于核验企业基础注册属性及识别主营业务方向。
+
+**参数**:
+- `keyword` (必需): 企业全称
+
+**返回值**:
+- `base_info`: 企业工商登记基础信息（统一社会信用代码、法定代表人、注册资本、成立日期、所属行业、经营范围与登记状态等）
+- `desc`: 企业简介
+- `tag`: 企业业务标签列表
+
+### 9. patent_bigdata_enterprise_main_person_info
+**功能**: 主要人员
+
+查询企业工商公示的主要人员信息，返回董事、监事、经理及其他高级管理人员姓名与职务，用于高管交叉任职与关联核查。
+
+**参数**:
+- `keyword` (必需): 企业全称
+
+**返回值**:
+- 企业主要人员列表（含人员姓名、职务名称与关联主体标识等）
+
+### 10. patent_bigdata_four_level_graph
+**功能**: 企业四级图谱
+
+一次性查询企业向上四级股东（工商公示及最新公示）与向下四级对外投资穿透图谱，用于集团股权结构梳理与关联主体核查。
+
+**参数**:
+- `matchKeyword` (必需): 企业名称、企业ID、注册号或统一社会信用代码
+- `keywordType` (可选): 主体类型枚举（name/nameId/regNumber/socialCreditCode），默认 name
+
+**返回值**:
+- `calHolderList`: 工商公示股东多级穿透树
+- `calStockHolderList`: 最新公示股东多级穿透树
+- `calInvestList`: 对外投资多级穿透树
+- `isHolderOverLength` / `isInvestOverLength`: 列表是否超长截断标记
 
 ## 使用场景
 
